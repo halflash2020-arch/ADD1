@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ペンギンのたしざん学習</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+
+       /* 修正後：歩行アニメーション */
+@keyframes walkFromLeft {
+    from { left: -300px; }
+    /* 左グループの右端が、中央から「右グループの半分」だけ左に寄った位置に止まる */
+    to { left: calc(50% - (var(--total-width) / 2)); }
+}
+
+@keyframes walkFromRight {
+    from { right: -300px; }
+    /* 右グループの左端が、中央から「左グループの半分」だけ右に寄った位置に止まる */
+    to { right: calc(50% - (var(--total-width) / 2)); }
+}
+        
+        /* よちよち歩きの揺れ */
+        @keyframes waddle {
+            0%, 100% { transform: rotate(-6deg); }
+            50% { transform: rotate(6deg); }
+        }
+
+        .penguin-svg {
+            width: 65px;
+            height: 80px;
+        }
+
+        .waddle-motion {
+            animation: waddle 0.5s ease-in-out 8; /* 4秒間 */
+            transform-origin: bottom center;
+        }
+
+        .p-group {
+            position: absolute;
+            bottom: 30px;
+            display: flex;
+            gap: 4px; /* ペンギン同士の間隔 */
+        }
+
+        .p-left-container {
+            left: -300px;
+            transform: scaleX(-1); /* 右を向く */
+        }
+
+        .p-right-container {
+            right: -300px;
+        }
+
+        /* JSでアニメーションを開始するクラス */
+        .active-walk-left {
+            animation: walkFromLeft 4s linear forwards;
+        }
+
+        .active-walk-right {
+            animation: walkFromRight 4s linear forwards;
+        }
+
+        .result-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            justify-content: center; align-items: center;
+            z-index: 100; flex-direction: column;
+        }
+
+        .circle-red {
+            width: 180px; height: 180px;
+            border: 20px solid #ff4b4b;
+            border-radius: 50%;
+            margin-bottom: 20px;
+        }
+
+        @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+        .blink-msg { animation: blink 1.5s infinite; }
+    </style>
+</head>
+<body class="bg-slate-100 min-h-screen flex flex-col items-center p-4 font-sans select-none overflow-hidden" onclick="startAction()">
+
+    <!-- 問題番号表示 -->
+    <div id="step-info" class="mb-2 text-blue-600 font-bold bg-white px-6 py-1 rounded-full shadow-sm border border-blue-200">
+        だい 1 もん
+    </div>
+
+    <!-- アニメーションステージ -->
+    <div id="stage" class="w-full max-w-xl h-64 bg-gradient-to-b from-cyan-100 to-white rounded-3xl shadow-lg relative overflow-hidden border-8 border-cyan-200 mb-6">
+        <div id="start-hint" class="absolute inset-0 flex items-center justify-center z-20 blink-msg pointer-events-none">
+            <span class="text-cyan-700 font-bold text-2xl bg-white/70 px-6 py-2 rounded-full">がめんを おしてね！</span>
+        </div>
+        
+        <!-- 地面 -->
+        <div class="absolute bottom-0 w-full h-12 bg-blue-50/80 border-t border-blue-100"></div>
+        
+        <!-- 左ペンギングループ -->
+        <div id="left-group" class="p-group p-left-container"></div>
+
+        <!-- 右ペンギングループ -->
+        <div id="right-group" class="p-group p-right-container"></div>
+    </div>
+
+    <!-- 式入力エリア -->
+    <div class="w-full max-w-md bg-white border-4 border-blue-400 rounded-2xl p-4 mb-4 shadow-xl text-center">
+        <div id="display" class="text-5xl font-black text-gray-800 h-16 flex items-center justify-center"></div>
+    </div>
+
+    <!-- キーパッド -->
+    <div class="w-full max-w-md space-y-3" onclick="event.stopPropagation()">
+        <div id="row1" class="grid grid-cols-5 gap-2"></div>
+        <div id="row2" class="grid grid-cols-5 gap-2"></div>
+        <div class="grid grid-cols-3 gap-2">
+            <button onclick="addChar('＋')" class="bg-orange-100 border-b-8 border-orange-300 active:border-b-0 active:translate-y-1 py-4 rounded-xl text-3xl font-bold">＋</button>
+            <button onclick="addChar('－')" class="bg-orange-100 border-b-8 border-orange-300 active:border-b-0 active:translate-y-1 py-4 rounded-xl text-3xl font-bold">－</button>
+            <button onclick="addChar('＝')" class="bg-orange-100 border-b-8 border-orange-300 active:border-b-0 active:translate-y-1 py-4 rounded-xl text-3xl font-bold">＝</button>
+        </div>
+        <div class="flex gap-2 pt-1">
+            <button onclick="clearAll()" class="flex-1 bg-gray-400 text-white border-b-8 border-gray-600 active:border-b-0 active:translate-y-1 py-4 rounded-xl text-xl font-bold">けす</button>
+            <button onclick="checkAnswer()" class="flex-[2] bg-yellow-400 text-gray-800 border-b-8 border-yellow-600 active:border-b-0 active:translate-y-1 py-4 rounded-xl text-3xl font-bold">たしかめ</button>
+        </div>
+    </div>
+
+    <!-- 判定オーバーレイ -->
+    <div id="overlay" class="result-overlay" onclick="event.stopPropagation(); nextStep()">
+        <div id="ui-correct" class="hidden flex flex-col items-center">
+            <div class="circle-red"></div>
+            <div class="text-white text-6xl font-black">せいかい！</div>
+            <div class="text-white text-xl mt-8">つぎの もんだいに いくよ</div>
+        </div>
+        <div id="ui-wrong" class="hidden flex flex-col items-center">
+            <div class="text-white text-8xl mb-4">😲</div>
+            <div class="text-white text-6xl font-black">ざんねん</div>
+            <div class="text-white text-xl mt-8">タッチして もういちど</div>
+        </div>
+        <div id="ui-goal" class="hidden flex flex-col items-center">
+            <div class="text-white text-9xl mb-4">👑</div>
+            <div class="text-white text-5xl font-black text-center leading-tight">おめでとう！<br>ぜんぶ せいかい！</div>
+            <button onclick="restartGame()" class="mt-12 bg-white text-blue-600 px-10 py-4 rounded-full font-bold text-2xl shadow-lg border-b-4 border-blue-200 active:border-b-0 active:translate-y-1">さいしょから</button>
+        </div>
+    </div>
+
+    <!-- ペンギンSVGテンプレート -->
+    <template id="penguin-template">
+        <div class="waddle-box">
+            <svg class="penguin-svg" viewBox="0 0 100 120">
+                <ellipse cx="50" cy="70" rx="35" ry="45" fill="black" />
+                <ellipse cx="50" cy="75" rx="25" ry="35" fill="white" />
+                <circle cx="40" cy="45" r="4" fill="white" /><circle cx="40" cy="45" r="2" fill="black" />
+                <path d="M25 50 L10 55 L25 60 Z" fill="orange" />
+                <ellipse cx="35" cy="110" rx="12" ry="6" fill="orange" /><ellipse cx="65" cy="110" rx="12" ry="6" fill="orange" />
+                <path d="M15 70 Q5 80 15 95" stroke="black" stroke-width="8" fill="none" stroke-linecap="round" />
+                <path d="M85 70 Q95 80 85 95" stroke="black" stroke-width="8" fill="none" stroke-linecap="round" />
+            </svg>
+        </div>
+    </template>
+
+    <script>
+        const tasks = [
+            { left: 1, right: 1, text: "1+1=2" },
+            { left: 1, right: 2, text: "1+2=3" },
+            { left: 2, right: 1, text: "2+1=3" },
+            { left: 2, right: 2, text: "2+2=4" }
+        ];
+        let currentIdx = 0;
+        let currentFormula = "";
+        let isMoving = false;
+        let success = false;
+        let hasError = false;
+
+        const display = document.getElementById('display');
+        const overlay = document.getElementById('overlay');
+        const uiCorrect = document.getElementById('ui-correct');
+        const uiWrong = document.getElementById('ui-wrong');
+        const uiGoal = document.getElementById('ui-goal');
+        const leftGroup = document.getElementById('left-group');
+        const rightGroup = document.getElementById('right-group');
+        const startHint = document.getElementById('start-hint');
+        const stepInfo = document.getElementById('step-info');
+
+        // キーパッド
+        const r1 = document.getElementById('row1');
+        const r2 = document.getElementById('row2');
+        [1,2,3,4,5].forEach(n => createBtn(n, r1));
+        [6,7,8,9,0].forEach(n => createBtn(n, r2));
+
+        function createBtn(n, p) {
+            const b = document.createElement('button');
+            b.className = "bg-white border-b-8 border-gray-300 active:border-b-0 active:translate-y-1 py-4 rounded-xl text-3xl font-bold shadow-md";
+            b.innerText = n;
+            b.onclick = (e) => { e.stopPropagation(); addChar(n); };
+            p.appendChild(b);
+        }
+
+        function addChar(v) { currentFormula += v; display.innerText = currentFormula; }
+        function clearAll() { currentFormula = ""; display.innerText = ""; }
+
+function setupPenguins() {
+    leftGroup.innerHTML = '';
+    rightGroup.innerHTML = '';
+    const t = tasks[currentIdx];
+    const temp = document.getElementById('penguin-template');
+
+    for(let i=0; i<t.left; i++) {
+        const clone = temp.content.cloneNode(true);
+        leftGroup.appendChild(clone);
+    }
+    for(let i=0; i<t.right; i++) {
+        const clone = temp.content.cloneNode(true);
+        // 右側のペンギンも左を向かせる（またはそのままにするかはお好みで）
+        rightGroup.appendChild(clone);
+    }
+
+    // 計算の修正
+    const penguinWidth = 65; // SVGの幅
+    const gap = 4;           // gap-1 の 4px
+    
+    // 全体の幅 = (全頭数 * 幅) + (隙間の数 * gap)
+    const totalCount = t.left + t.right;
+    const totalWidth = (totalCount * penguinWidth) + ((totalCount - 1) * gap);
+
+    // CSS変数 --total-width を設定
+    document.documentElement.style.setProperty('--total-width', `${totalWidth}px`);
+}
+
+      
+
+        function startAction() {
+            if (isMoving) return;
+            isMoving = true;
+            startHint.style.display = 'none';
+
+            leftGroup.classList.add('active-walk-left');
+            rightGroup.classList.add('active-walk-right');
+
+            const boxes = document.querySelectorAll('.waddle-box');
+            boxes.forEach(b => b.classList.add('waddle-motion'));
+        }
+function checkAnswer() {
+    if (!currentFormula.includes('＝')) return;
+    const target = tasks[currentIdx].text.replace('+', '＋').replace('=', '＝');
+    const isOk = (currentFormula === target);
+    success = isOk;
+
+    overlay.style.display = 'flex';
+    if (isOk) {
+        if (currentIdx === tasks.length - 1) {
+            // 全問終わった時の処理
+            uiGoal.classList.remove('hidden');
+            uiCorrect.classList.add('hidden');
+            uiWrong.classList.add('hidden');
+
+            // メッセージの出し分け
+            const goalMsg = uiGoal.querySelector('div.text-5xl');
+            if (hasError) {
+                goalMsg.innerHTML = "クリアおめでとう！<br><span class='text-3xl'>次はパーフェクトをめざそう！</span>";
+            } else {
+                goalMsg.innerHTML = "おめでとう！<br>パーフェクト達成だ！";
+            }
+        } else {
+            uiCorrect.classList.remove('hidden');
+            uiWrong.classList.add('hidden');
+        }
+    } else {
+        // 間違えた時の処理
+        hasError = true; // ← ここで「間違いあり」を記録
+        uiCorrect.classList.add('hidden');
+        uiWrong.classList.remove('hidden');
+    }
+}
+
+      
+
+        function nextStep() {
+            if (currentIdx === tasks.length - 1 && success) return;
+            if (success) {
+                currentIdx++;
+                stepInfo.innerText = `だい ${currentIdx + 1} もん`;
+            }
+            resetToInitial();
+        }
+
+        function resetToInitial() {
+            overlay.style.display = 'none';
+            clearAll();
+            isMoving = false;
+            success = false;
+            startHint.style.display = 'flex';
+
+            leftGroup.classList.remove('active-walk-left');
+            rightGroup.classList.remove('active-walk-right');
+            
+            setupPenguins();
+            void leftGroup.offsetWidth;
+        }
+
+function restartGame() {
+    currentIdx = 0;
+    hasError = false; // ← ここでリセット
+    stepInfo.innerText = `だい 1 もん`;
+    uiGoal.classList.add('hidden');
+    resetToInitial();
+}
+
+       
+        setupPenguins();
+    </script>
+</body>
+</html>
+
+
